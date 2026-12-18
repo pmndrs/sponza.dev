@@ -1,0 +1,57 @@
+# Builds the Sponza walk from pmndrs/rendering and puts it on this repository's GitHub Pages (sponza.dev).
+# The source is not here: it lives in pmndrs/rendering, under atrium/. The lit building is read from the
+# address in this repository's variable LIT_URL. Run it by hand after a change lands there:
+#   gh workflow run deploy.yml -R pmndrs/sponza.dev
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of pmndrs/rendering to build
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: pmndrs/rendering
+          ref: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @pmndrs/sponza-atrium
+      - run: pnpm --filter @pmndrs/sponza-atrium typecheck
+      - name: Build the walk
+        env:
+          VITE_LIT_URL: ${{ vars.LIT_URL }}
+        run: |
+          test -n "$VITE_LIT_URL" || { echo "Set the repository variable LIT_URL first"; exit 1; }
+          pnpm --filter @pmndrs/sponza-atrium build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: atrium/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
